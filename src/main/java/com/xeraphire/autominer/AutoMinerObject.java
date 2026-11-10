@@ -36,11 +36,6 @@ import necesse.level.maps.levelData.settlementData.storage.SettlementStorageReco
 import necesse.level.maps.light.GameLight;
 
 public class AutoMinerObject extends GameObject implements SettlementWorkstationObject {
-    // Settlers queue at most MAX_CRAFTS_PER_REQUEST crafts per job, and stop queueing once
-    // MAX_QUEUED_CRAFTS are pending, so up to two job batches can be buffered per miner
-    public static final int MAX_CRAFTS_PER_REQUEST = 5;
-    public static final int MAX_QUEUED_CRAFTS = 10;
-
     public final AutoMinerDefinition definition;
     public final Tech tech;
     public GameTexture texture;
@@ -171,27 +166,21 @@ public class AutoMinerObject extends GameObject implements SettlementWorkstation
         return true;
     }
 
+    // The miner reads the settlement recipes itself and counts its own crafts. Settler craft jobs carry no
+    // ingredients here, so they'd only walk over and tick the recipe count down without producing anything
     @Override
     public boolean canCurrentlyCraft(Level level, int tileX, int tileY, Recipe recipe) {
-        AutoMinerObjectEntity autoObj = this.getAutoMinerObjectEntity(level, tileX, tileY);
-        if (autoObj != null) {
-            return autoObj.getExpectedResults().crafts < MAX_QUEUED_CRAFTS && (!AutoMinerConfig.isRequireFuel() || autoObj.isFuelRunning() || autoObj.canUseFuel());
-        }
         return false;
     }
 
-    private static final SettlementRequestOptions FUEL_REQUEST_OPTIONS = new SettlementRequestOptions(5, 50) {
+    // Same stock range as the vanilla forge, so a stopped miner isn't left holding a big pile of logs
+    private static final SettlementRequestOptions FUEL_REQUEST_OPTIONS = new SettlementRequestOptions(5, 10) {
         @Override
         public SettlementStorageRecordsRegionData getRequestStorageData(SettlementStorageRecords records) {
             return ((SettlementStorageGlobalIngredientIDIndex)records.getIndex(SettlementStorageGlobalIngredientIDIndex.class))
                     .getGlobalIngredient(GlobalIngredientRegistry.getGlobalIngredientID("anylog"));
         }
     };
-
-    @Override
-    public int getMaxCraftsAtOnce(Level level, int tileX, int tileY, Recipe recipe) {
-        return MAX_CRAFTS_PER_REQUEST;
-    }
 
     @Override
     public InventoryRange getProcessingInputRange(Level level, int tileX, int tileY) {
@@ -215,7 +204,9 @@ public class AutoMinerObject extends GameObject implements SettlementWorkstation
     public ArrayList<InventoryItem> getCurrentAndFutureProcessingOutputs(Level level, int tileX, int tileY) {
         AutoMinerObjectEntity autoObj = this.getAutoMinerObjectEntity(level, tileX, tileY);
         if (autoObj != null) {
-            return autoObj.getCurrentAndExpectedResults().items;
+            // The base "expected results" treat the ingredient-less recipe as ~1000 pending crafts, which would
+            // instantly satisfy every settlement "do until" count for this item
+            return autoObj.getOutputItems();
         }
         return new ArrayList<>(0);
     }
@@ -223,6 +214,11 @@ public class AutoMinerObject extends GameObject implements SettlementWorkstation
     @Override
     public SettlementRequestOptions getFuelRequestOptions(Level level, int tileX, int tileY) {
         if (!AutoMinerConfig.isRequireFuel()) {
+            return null;
+        }
+        // Stop settlers hauling logs once the settlement's recipe limits are met
+        AutoMinerObjectEntity autoObj = level != null ? this.getAutoMinerObjectEntity(level, tileX, tileY) : null;
+        if (autoObj != null && !autoObj.canProduce()) {
             return null;
         }
         return FUEL_REQUEST_OPTIONS;

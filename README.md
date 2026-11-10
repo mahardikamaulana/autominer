@@ -10,6 +10,7 @@ Adds placeable automated miners for 75 ores, gems, stone types, wood logs, mob d
 
 - **75 Automated Miners**: Covers early-game stones and ores up to endgame materials and shards.
 - **Tier-Based Unlocks**: Miners are crafted across progression workstations (Workstation, Demonic Workstation, Tungsten Workstation, Fallen Workstation).
+- **Settlement Automation**: Settlers keep miners fueled and haul output to storage. Miners obey settlement recipe limits (`Do X times`, `Do until`, `Do forever`). A miner added to a settlement with no recipe stays idle.
 - **Configurable Fuel System**: Optional wood fuel requirement with configurable burn duration.
 - **Configurable Speed**: Adjustable mining speed multiplier (1x to 10x).
 - **In-Game Settings**: Configurable via [CustomSettingsLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3440421710) GUI (`Settings` → `Mod Settings` → `AutoMiner`).

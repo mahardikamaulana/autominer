@@ -11,6 +11,8 @@ import necesse.inventory.InventoryItem;
 import necesse.inventory.item.Item;
 import necesse.inventory.recipe.Recipe;
 import necesse.inventory.recipe.Tech;
+import necesse.level.maps.levelData.settlementData.SettlementWorkstation;
+import necesse.level.maps.levelData.settlementData.SettlementWorkstationRecipe;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -20,6 +22,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import sun.misc.Unsafe;
 
 import java.lang.reflect.Field;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -277,5 +280,76 @@ class AutoMinerMechanicsTest {
 
         AutoMinerConfig.setRequireFuel(false);
         assertNull(obj.getFuelRequestOptions(null, 0, 0));
+    }
+
+    private SettlementWorkstationRecipe allocateRecipeEntry(SettlementWorkstationRecipe.Mode mode, int modeCount) throws Exception {
+        SettlementWorkstationRecipe recipe = (SettlementWorkstationRecipe) UNSAFE.allocateInstance(SettlementWorkstationRecipe.class);
+        recipe.mode = mode;
+        recipe.modeCount = modeCount;
+        return recipe;
+    }
+
+    @ParameterizedTest(name = "{0} count={1} stored={2} -> {3}")
+    @CsvSource({
+            "DO_FOREVER, 0, 0, true",
+            "DO_FOREVER, 5, 999, true",
+            "DO_COUNT, 0, 0, false",
+            "DO_COUNT, 1, 0, true",
+            "DO_COUNT, 100, 999, true",
+            "DO_UNTIL, 0, 0, false",
+            "DO_UNTIL, 100, 0, true",
+            "DO_UNTIL, 100, 99, true",
+            "DO_UNTIL, 100, 100, false",
+            "DO_UNTIL, 100, 150, false"
+    })
+    @DisplayName("Settlement recipe modes decide whether the miner should keep producing")
+    void settlementDemandByMode(SettlementWorkstationRecipe.Mode mode, int modeCount, int stored, boolean expected) {
+        assertEquals(expected, AutoMinerObjectEntity.hasDemand(mode, modeCount, () -> stored));
+    }
+
+    @Test
+    @DisplayName("Stored items are only counted for 'do until' recipes")
+    void settlementDemandCountsStorageOnlyForDoUntil() {
+        AutoMinerObjectEntity.hasDemand(SettlementWorkstationRecipe.Mode.DO_COUNT, 5, () -> fail("counted storage"));
+        AutoMinerObjectEntity.hasDemand(SettlementWorkstationRecipe.Mode.DO_FOREVER, 5, () -> fail("counted storage"));
+    }
+
+    @Test
+    @DisplayName("The first recipe entry that still wants output is the one credited")
+    void settlementDemandRecipeOrder() throws Exception {
+        SettlementWorkstationRecipe done = allocateRecipeEntry(SettlementWorkstationRecipe.Mode.DO_COUNT, 0);
+        SettlementWorkstationRecipe removed = allocateRecipeEntry(SettlementWorkstationRecipe.Mode.DO_FOREVER, 0);
+        removed.removed = true;
+        SettlementWorkstationRecipe wanted = allocateRecipeEntry(SettlementWorkstationRecipe.Mode.DO_COUNT, 3);
+        SettlementWorkstationRecipe later = allocateRecipeEntry(SettlementWorkstationRecipe.Mode.DO_FOREVER, 0);
+
+        assertSame(wanted, AutoMinerObjectEntity.findDemandRecipe(List.of(done, removed, wanted, later), r -> () -> 0));
+        assertNull(AutoMinerObjectEntity.findDemandRecipe(List.of(done, removed), r -> () -> 0));
+        // A registered workstation with no recipes stays idle, like vanilla workstations
+        assertNull(AutoMinerObjectEntity.findDemandRecipe(List.of(), r -> () -> 0));
+    }
+
+    @Test
+    @DisplayName("Miners outside a settlement always produce; settlement miners only while a recipe wants output")
+    void canProduceFollowsSettlementDemand() throws Exception {
+        AutoMinerObjectEntity entity = allocateEntity(AutoMinerDefinition.DEFINITIONS[0]);
+        assertTrue(entity.canProduce());
+
+        Field workstationField = AutoMinerObjectEntity.class.getDeclaredField("settlementWorkstation");
+        workstationField.setAccessible(true);
+        workstationField.set(entity, UNSAFE.allocateInstance(SettlementWorkstation.class));
+        assertFalse(entity.canProduce());
+
+        Field demandField = AutoMinerObjectEntity.class.getDeclaredField("demandRecipe");
+        demandField.setAccessible(true);
+        demandField.set(entity, allocateRecipeEntry(SettlementWorkstationRecipe.Mode.DO_FOREVER, 0));
+        assertTrue(entity.canProduce());
+    }
+
+    @Test
+    @DisplayName("Settlers never queue no-op craft jobs at a miner")
+    void settlersDoNotCraftAtMiner() throws Exception {
+        AutoMinerObject obj = allocateObject(AutoMinerDefinition.DEFINITIONS[0], mock(Recipe.class));
+        assertFalse(obj.canCurrentlyCraft(null, 0, 0, obj.productionRecipe));
     }
 }
