@@ -1,0 +1,22 @@
+[object]
+autominername=<item>自动采矿机
+autominersand=沙子自动采矿机
+
+[itemtooltip]
+autotip=自动从地下开采矿石
+
+[settingsui]
+generalsection=基础设置
+requireFuel=需要木头作为燃料
+miningSpeed=开采速度倍率
+fuelDuration=燃料持续时间倍率
+
+[autominer]
+commandhelp=查看或更改自动采矿机设置
+commandsettings=自动采矿机设置
+commandchanged=已更改：<setting> = <value>
+commandon=开启
+commandoff=关闭
+commandinvalid="<input>" 无效，可用：<options>
+commandusage=用法：<usage>
+commandnopermission=只有管理员可以更改自动采矿机设置。

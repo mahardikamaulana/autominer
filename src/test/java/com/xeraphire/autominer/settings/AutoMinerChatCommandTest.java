@@ -3,6 +3,8 @@ package com.xeraphire.autominer.settings;
 import necesse.engine.commands.AutoComplete;
 import necesse.engine.commands.CommandLog;
 import necesse.engine.commands.PermissionLevel;
+import necesse.engine.localization.message.GameMessage;
+import necesse.engine.localization.message.LocalMessage;
 import necesse.engine.network.client.Client;
 import necesse.engine.network.server.Server;
 import necesse.engine.network.server.ServerClient;
@@ -13,10 +15,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -68,6 +76,12 @@ class AutoMinerChatCommandTest {
     }
 
     @Test
+    @DisplayName("Using the command doesn't turn off achievements")
+    void isNotACheat() {
+        assertFalse(command.isCheat());
+    }
+
+    @Test
     @DisplayName("Running with no args or 'status' prints current settings and returns true")
     void statusCommand() {
         when(serverClient.getPermissionLevel()).thenReturn(PermissionLevel.USER);
@@ -76,7 +90,8 @@ class AutoMinerChatCommandTest {
         assertTrue(command.run(client, server, serverClient, argsOf("status"), log));
         assertTrue(command.run(client, server, serverClient, argsOf("STATUS"), log));
 
-        verify(log, atLeast(10)).add(anyString());
+        verify(log, times(12)).add(any(GameMessage.class));
+        verify(log, never()).add(anyString());
     }
 
     @Test
@@ -87,7 +102,7 @@ class AutoMinerChatCommandTest {
 
         assertFalse(command.run(client, server, serverClient, argsOf("speed", "5"), log));
         assertEquals(1, AutoMinerConfig.getMiningSpeed());
-        verify(log).add(contains("permission"));
+        assertEquals("commandnopermission", this.onlyReply().key);
     }
 
     @Test
@@ -173,6 +188,37 @@ class AutoMinerChatCommandTest {
     void missingArgOrUnknownSubcommand() {
         assertFalse(command.run(client, server, serverClient, argsOf("speed"), log));
         assertFalse(command.run(client, server, serverClient, argsOf("unknownsub", "1"), log));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "speed 5, commandchanged",
+            "fueltime 5, commandchanged",
+            "fuel false, commandchanged",
+            "speed 11, commandinvalid",
+            "fueltime abc, commandinvalid",
+            "fuel maybe, commandinvalid",
+            "speed, commandusage",
+            "nonsense 1, commandusage"
+    })
+    @DisplayName("Replies fill in every placeholder of their English text")
+    void repliesMatchLanguageFile(String input, String key) throws IOException {
+        command.run(client, server, serverClient, argsOf(input.split(" ")), log);
+        LocalMessage reply = this.onlyReply();
+        assertEquals(key, reply.key);
+        String english = Files.readAllLines(Path.of("src/main/resources/locale/en.lang")).stream()
+                .filter(line -> line.startsWith(key + "=")).findFirst().orElseThrow();
+        Set<String> filledIn = reply.getReplacements().stream().map(replacement -> replacement.key).collect(Collectors.toSet());
+        for (String placeholder : filledIn) {
+            assertTrue(english.contains("<" + placeholder + ">"), english);
+        }
+        assertEquals(filledIn.size(), english.chars().filter(c -> c == '<').count(), english);
+    }
+
+    private LocalMessage onlyReply() {
+        ArgumentCaptor<GameMessage> reply = ArgumentCaptor.forClass(GameMessage.class);
+        verify(log).add(reply.capture());
+        return assertInstanceOf(LocalMessage.class, reply.getValue());
     }
 
     @Test

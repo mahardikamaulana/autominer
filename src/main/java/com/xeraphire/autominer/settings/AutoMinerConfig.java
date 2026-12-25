@@ -35,10 +35,6 @@ public class AutoMinerConfig {
         lastSyncNanos = 0L;
     }
 
-    public static boolean isCustomSettingsLibDetected() {
-        return CustomSettingsLibBridge.isAvailable();
-    }
-
     public static boolean isRequireFuel() {
         return getSettings().isRequireFuel();
     }

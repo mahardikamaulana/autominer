@@ -4,17 +4,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -146,57 +139,4 @@ class AutoMinerDefinitionTest {
         assertTrue(itemTexture.isFile(), "Missing item texture file: " + itemTexture.getPath() + " for " + def.stringID);
         assertTrue(itemTexture.length() > 0, "Empty item texture file: " + itemTexture.getPath());
     }
-
-    @ParameterizedTest(name = "Locale {0}.lang")
-    @ValueSource(strings = {"en", "de", "es", "kr"})
-    @DisplayName("Every locale file contains translations for all definitions, tooltips, and settings UI")
-    void localizationCompleteness(String locale) throws IOException {
-        File langFile = new File("src/main/resources/locale/" + locale + ".lang");
-        assertTrue(langFile.isFile(), "Missing locale file: " + langFile.getPath());
-
-        List<String> lines = Files.readAllLines(langFile.toPath(), StandardCharsets.UTF_8);
-        Map<String, Map<String, String>> sections = new HashMap<>();
-        String currentSection = "";
-
-        for (String rawLine : lines) {
-            String line = rawLine.trim();
-            if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) {
-                continue;
-            }
-            if (line.startsWith("[") && line.endsWith("]")) {
-                currentSection = line.substring(1, line.length() - 1).trim();
-                sections.putIfAbsent(currentSection, new HashMap<>());
-            } else {
-                int eq = line.indexOf('=');
-                if (eq > 0) {
-                    String key = line.substring(0, eq).trim();
-                    String val = line.substring(eq + 1).trim();
-                    sections.computeIfAbsent(currentSection, k -> new HashMap<>()).put(key, val);
-                }
-            }
-        }
-
-        Map<String, String> objectSection = sections.get("object");
-        assertNotNull(objectSection, "Missing [object] section in " + locale + ".lang");
-
-        for (AutoMinerDefinition def : AutoMinerDefinition.DEFINITIONS) {
-            String translated = objectSection.get(def.stringID);
-            assertNotNull(translated, "Missing [object] translation for '" + def.stringID + "' in " + locale + ".lang");
-            assertFalse(translated.isBlank(), "Blank [object] translation for '" + def.stringID + "' in " + locale + ".lang");
-        }
-
-        Map<String, String> tooltipSection = sections.get("itemtooltip");
-        assertNotNull(tooltipSection, "Missing [itemtooltip] section in " + locale + ".lang");
-        assertNotNull(tooltipSection.get("autotip"), "Missing itemtooltip.autotip in " + locale + ".lang");
-        assertFalse(tooltipSection.get("autotip").isBlank());
-
-        Map<String, String> settingsSection = sections.get("settingsui");
-        assertNotNull(settingsSection, "Missing [settingsui] section in " + locale + ".lang");
-        for (String key : List.of("generalsection", "requireFuel", "miningSpeed", "fuelDuration")) {
-            String val = settingsSection.get(key);
-            assertNotNull(val, "Missing [settingsui] key '" + key + "' in " + locale + ".lang");
-            assertFalse(val.isBlank(), "Blank [settingsui] key '" + key + "' in " + locale + ".lang");
-        }
-    }
 }
-

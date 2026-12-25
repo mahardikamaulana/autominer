@@ -1,4 +1,5 @@
 [object]
+autominername=<item> 자동 채굴기
 autominercopper=구리 광석 자동 채굴기
 autominerstone=돌 자동 채굴기
 autominerdeepstone=심층석 자동 채굴기
@@ -84,3 +85,12 @@ requireFuel=통나무 연료 요구
 miningSpeed=채굴 속도 배율
 fuelDuration=연료 지속 시간 배율
 
+[autominer]
+commandhelp=자동 채굴기 설정 보기 또는 변경
+commandsettings=자동 채굴기 설정
+commandchanged=변경됨: <setting> = <value>
+commandon=켜짐
+commandoff=꺼짐
+commandinvalid="<input>"은(는) 사용할 수 없습니다. 사용 가능: <options>
+commandusage=사용법: <usage>
+commandnopermission=관리자만 자동 채굴기 설정을 변경할 수 있습니다.

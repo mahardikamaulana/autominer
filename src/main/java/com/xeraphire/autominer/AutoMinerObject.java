@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import necesse.engine.gameLoop.tickManager.TickManager;
 import necesse.engine.localization.Localization;
+import necesse.engine.localization.message.GameMessage;
 import necesse.engine.registries.ContainerRegistry;
 import necesse.engine.registries.GlobalIngredientRegistry;
 import necesse.engine.util.GameRandom;
@@ -49,6 +50,11 @@ public class AutoMinerObject extends GameObject implements SettlementWorkstation
         this.hoverHitbox = new Rectangle(0, -16, 32, 48);
         this.setItemCategory("objects", "craftingstations");
         this.setCraftingCategory("craftingstations");
+    }
+
+    @Override
+    public GameMessage getNewLocalization() {
+        return new AutoMinerName(this.definition.stringID, this.definition.craftedItem);
     }
 
     // Panel area on the base body (x 7-25, y 40-58) that holds the resource icon

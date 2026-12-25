@@ -4,6 +4,11 @@ import necesse.engine.commands.AutoComplete;
 import necesse.engine.commands.ChatCommand;
 import necesse.engine.commands.CommandLog;
 import necesse.engine.commands.PermissionLevel;
+import necesse.engine.localization.Localization;
+import necesse.engine.localization.message.GameMessage;
+import necesse.engine.localization.message.GameMessageBuilder;
+import necesse.engine.localization.message.LocalMessage;
+import necesse.engine.localization.message.StaticMessage;
 import necesse.engine.network.client.Client;
 import necesse.engine.network.server.Server;
 import necesse.engine.network.server.ServerClient;
@@ -24,7 +29,14 @@ public class AutoMinerChatCommand extends ChatCommand {
 
     @Override
     public String getAction() {
-        return "View or configure AutoMiner settings";
+        return Localization.translate("autominer", "commandhelp");
+    }
+
+    // Commands count as cheats by default, which turns off achievements for the world. These are ordinary settings that
+    // can also be changed in the Mod Settings Lib menu, and run() only lets admins change them on servers
+    @Override
+    public boolean isCheat() {
+        return false;
     }
 
     @Override
@@ -63,74 +75,90 @@ public class AutoMinerChatCommand extends ChatCommand {
     @Override
     public boolean run(Client client, Server server, ServerClient serverClient, ArrayList<String> args, CommandLog log) {
         if (args.isEmpty() || args.get(0).equalsIgnoreCase("status")) {
-            boolean hasLib = AutoMinerConfig.isCustomSettingsLibDetected();
-            log.add("=== AutoMiner Settings (" + (hasLib ? "CustomSettingsLib GUI" : "Native ModSettings") + ") ===");
-            log.add("• Require Fuel: " + AutoMinerConfig.isRequireFuel());
-            log.add("• Mining Speed Multiplier: " + AutoMinerConfig.getMiningSpeed() + "x");
-            log.add("• Fuel Duration Multiplier: " + AutoMinerConfig.getFuelDuration() + "x");
+            log.add(new GameMessageBuilder().append("=== ").append(new LocalMessage("autominer", "commandsettings")).append(" ==="));
+            log.add(statusLine("requireFuel", onOrOff(AutoMinerConfig.isRequireFuel())));
+            log.add(statusLine("miningSpeed", multiplier(AutoMinerConfig.getMiningSpeed())));
+            log.add(statusLine("fuelDuration", multiplier(AutoMinerConfig.getFuelDuration())));
             return true;
         }
 
         boolean isSingleplayer = server != null && server.isSingleplayer();
         boolean isAdmin = serverClient == null || serverClient.getPermissionLevel().getLevel() >= PermissionLevel.ADMIN.getLevel();
         if (!isSingleplayer && !isAdmin) {
-            log.add("You do not have permission to modify AutoMiner settings.");
+            log.add(new LocalMessage("autominer", "commandnopermission"));
             return false;
         }
 
-        String sub = args.get(0).toLowerCase();
-        if (args.size() < 2) {
-            log.add("Usage: /autominer " + getUsage());
-            return false;
-        }
-
-        String val = args.get(1);
-        switch (sub) {
-            case "speed":
-                try {
-                    int speed = Integer.parseInt(val);
-                    if (speed < 1 || speed > 10) {
-                        log.add("Speed must be between 1 and 10.");
-                        return false;
-                    }
-                    AutoMinerConfig.setMiningSpeed(speed);
-                    CustomSettingsLibBridge.broadcastServerSettings(server);
-                    log.add("Mining speed multiplier set to " + AutoMinerConfig.getMiningSpeed() + "x");
-                    return true;
-                } catch (NumberFormatException e) {
-                    log.add("Invalid integer: " + val);
+        String val = args.size() > 1 ? args.get(1) : null;
+        switch (val != null ? args.get(0).toLowerCase() : "") {
+            case "speed": {
+                Integer speed = parseMultiplier(val);
+                if (speed == null) {
+                    log.add(invalid(val, "1-10"));
                     return false;
                 }
+                AutoMinerConfig.setMiningSpeed(speed);
+                CustomSettingsLibBridge.broadcastServerSettings(server);
+                log.add(changed("miningSpeed", multiplier(AutoMinerConfig.getMiningSpeed())));
+                return true;
+            }
             case "fueltime":
-            case "fuelduration":
-                try {
-                    int fuel = Integer.parseInt(val);
-                    if (fuel < 1 || fuel > 10) {
-                        log.add("Fuel time must be between 1 and 10.");
-                        return false;
-                    }
-                    AutoMinerConfig.setFuelDuration(fuel);
-                    CustomSettingsLibBridge.broadcastServerSettings(server);
-                    log.add("Fuel duration multiplier set to " + AutoMinerConfig.getFuelDuration() + "x");
-                    return true;
-                } catch (NumberFormatException e) {
-                    log.add("Invalid integer: " + val);
+            case "fuelduration": {
+                Integer duration = parseMultiplier(val);
+                if (duration == null) {
+                    log.add(invalid(val, "1-10"));
                     return false;
                 }
+                AutoMinerConfig.setFuelDuration(duration);
+                CustomSettingsLibBridge.broadcastServerSettings(server);
+                log.add(changed("fuelDuration", multiplier(AutoMinerConfig.getFuelDuration())));
+                return true;
+            }
             case "requirefuel":
-            case "fuel":
+            case "fuel": {
                 Boolean req = parseStrictBoolean(val);
                 if (req == null) {
-                    log.add("Invalid boolean '" + val + "'. Expected true or false.");
+                    log.add(invalid(val, "true, false"));
                     return false;
                 }
                 AutoMinerConfig.setRequireFuel(req);
                 CustomSettingsLibBridge.broadcastServerSettings(server);
-                log.add("Require fuel set to: " + AutoMinerConfig.isRequireFuel());
+                log.add(changed("requireFuel", onOrOff(AutoMinerConfig.isRequireFuel())));
                 return true;
+            }
             default:
-                log.add("Unknown subcommand: " + sub + ". Usage: /autominer " + getUsage());
+                log.add(new LocalMessage("autominer", "commandusage", "usage", "/autominer " + this.getUsage()));
                 return false;
+        }
+    }
+
+    // Replies are sent as keys, so each player reads them in their own language. Setting names come from the settings GUI
+    private static GameMessage statusLine(String setting, GameMessage value) {
+        return new GameMessageBuilder().append("• ").append(new LocalMessage("settingsui", setting)).append(": ").append(value);
+    }
+
+    private static GameMessage changed(String setting, GameMessage value) {
+        return new LocalMessage("autominer", "commandchanged", "setting", new LocalMessage("settingsui", setting)).addReplacement("value", value);
+    }
+
+    private static GameMessage onOrOff(boolean value) {
+        return new LocalMessage("autominer", value ? "commandon" : "commandoff");
+    }
+
+    private static GameMessage multiplier(int value) {
+        return new StaticMessage(value + "x");
+    }
+
+    private static GameMessage invalid(String input, String options) {
+        return new LocalMessage("autominer", "commandinvalid", "input", input).addReplacement("options", options);
+    }
+
+    private static Integer parseMultiplier(String val) {
+        try {
+            int multiplier = Integer.parseInt(val);
+            return multiplier >= 1 && multiplier <= 10 ? multiplier : null;
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 

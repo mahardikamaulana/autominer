@@ -1,4 +1,5 @@
 [object]
+autominername=Minero Automático de <item>
 autominercopper=Minero Automático de Cobre
 autominerstone=Minero Automático de Piedra
 autominerdeepstone=Minero Automático de Piedra Profunda
@@ -84,3 +85,12 @@ requireFuel=Requerir Combustible de Madera
 miningSpeed=Multiplicador de Velocidad de Minería
 fuelDuration=Multiplicador de Duración de Combustible
 
+[autominer]
+commandhelp=Ver o cambiar la configuración de los mineros automáticos
+commandsettings=Configuración de los mineros automáticos
+commandchanged=Cambiado: <setting> = <value>
+commandon=Sí
+commandoff=No
+commandinvalid="<input>" no es válido. Opciones: <options>
+commandusage=Uso: <usage>
+commandnopermission=Solo los administradores pueden cambiar la configuración de los mineros automáticos.

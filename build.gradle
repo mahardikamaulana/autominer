@@ -9,7 +9,7 @@ plugins {
 
 project.ext.modID = "xeraphire.autominer" // The unique id of your mod. Must be all lowercase and cannot use special characters.
 project.ext.modName = "Autominer Fix" // The display name of your mod.
-project.ext.modVersion = "1.2.3" // Your current builds version. Must follow the xx.xx... format.
+project.ext.modVersion = "1.2.4" // Your current builds version. Must follow the xx.xx... format.
 project.ext.gameVersion = "1.4.1" // The target game version.
 project.ext.modDescription = "Automatic mining of ores, gems, and mob materials for Necesse 1.4.1+ with in-game configuration." // Short description of what your mod is.
 project.ext.author = "Xeraphire" // Your name
@@ -208,9 +208,13 @@ task buildModJar(type: Jar) {
     }
 
     // Add mod output
-    from "build/mod/"
+    from("build/mod/") {
+        // Older builds left copies of the resources here, which would win over the current files below
+        exclude "resources/**"
+    }
     // Add resources
     from("src/main/resources") {
+        exclude "**/.omc/**", "**/.DS_Store"
         into "resources"
     }
     // Add the dependencies

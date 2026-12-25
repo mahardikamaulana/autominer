@@ -1,11 +1,13 @@
 package com.xeraphire;
 
 import com.xeraphire.autominer.AutoMinerDefinition;
+import com.xeraphire.autominer.AutoMinerName;
 import com.xeraphire.autominer.AutoMinerObject;
 import com.xeraphire.autominer.ProductionRecipe;
 import com.xeraphire.autominer.settings.AutoMinerChatCommand;
 import com.xeraphire.autominer.settings.AutoMinerConfig;
 import necesse.engine.commands.CommandsManager;
+import necesse.engine.localization.message.GameMessage;
 import necesse.engine.modLoader.ModSettings;
 import necesse.engine.modLoader.annotations.ModEntry;
 import necesse.engine.registries.ObjectRegistry;
@@ -23,6 +25,7 @@ public class AutoMiner {
     }
 
     public void init() {
+        GameMessage.registerClass("autominername", AutoMinerName.class);
         for (AutoMinerDefinition def : AutoMinerDefinition.DEFINITIONS) {
             // The second ID is the item whose name the tech shows, as in "Made in Stone Auto Miner"
             Tech tech = RecipeTechRegistry.registerTech(def.techID, def.stringID);

@@ -15,7 +15,7 @@ Adds placeable automated miners for 75 ores, gems, stone types, wood logs, mob d
 - **Configurable Speed**: Adjustable mining speed multiplier (1x to 10x).
 - **In-Game Settings**: Configurable via [Mod Settings Lib](https://steamcommunity.com/sharedfiles/filedetails/?id=3558238376) (CustomSettingsLib) GUI (`Settings` → `Mod Settings` → `AutoMiner`).
 - **Chat Command Fallback**: Control settings in-game via `/autominer` without extra mods.
-- **Multi-language Support**: English (`en`), Korean (`kr`), German (`de`), and Spanish (`es`).
+- **Multi-language Support**: English, Simplified Chinese, German, Korean and Spanish. In other languages, miner names use the game's own item names. [Add your language](TRANSLATING.md): it's only 14 short lines.
 
 ## Miner Progression
 

@@ -1,4 +1,5 @@
 [object]
+autominername=<item>-Auto-Miner
 autominercopper=Kupfererz-Auto-Miner
 autominerstone=Stein-Auto-Miner
 autominerdeepstone=Tiefstein-Auto-Miner
@@ -84,3 +85,12 @@ requireFuel=Holz-Brennstoff erforderlich
 miningSpeed=Abbau-Geschwindigkeitsmultiplikator
 fuelDuration=Brenndauer-Multiplikator
 
+[autominer]
+commandhelp=Auto-Miner-Einstellungen ansehen oder ändern
+commandsettings=Auto-Miner-Einstellungen
+commandchanged=Geändert: <setting> = <value>
+commandon=An
+commandoff=Aus
+commandinvalid="<input>" ist hier ungültig. Möglich: <options>
+commandusage=Verwendung: <usage>
+commandnopermission=Nur Admins können die Auto-Miner-Einstellungen ändern.

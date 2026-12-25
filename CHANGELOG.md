@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.2.4 — 2026-12-26
+
+### Added
+- **Simplified Chinese.**
+- **Translating the mod now takes only 14 short lines.** See [TRANSLATING.md](TRANSLATING.md) to add your language.
+- **The help text and replies of `/autominer` can be translated,** and each player on a server sees them in their own language.
+
+### Fixed
+- **`/autominer` no longer turns off achievements.** The game treated it as a cheat, even for just viewing the settings.
+
+### Changed
+- **Miner names now use the game's own item names.** In languages without a translation, the item part of the name is no longer in English.
+- Ten English miner names changed to match the game, for example Diamond Auto Miner is now Pearlescent Diamond Auto Miner.
+
 ## v1.2.3 — 2026-12-26
 
 Works with both Necesse 1.4.1 builds: the normal one and the "new-renderer" beta.
