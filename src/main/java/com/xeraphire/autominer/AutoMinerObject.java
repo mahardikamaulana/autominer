@@ -17,9 +17,7 @@ import necesse.gfx.camera.GameCamera;
 import necesse.gfx.drawOptions.texture.TextureDrawOptionsEnd;
 import necesse.gfx.drawables.LevelSortedDrawable;
 import necesse.gfx.drawables.OrderableDrawables;
-import necesse.gfx.gameTexture.GameImage;
 import necesse.gfx.gameTexture.GameTexture;
-import necesse.gfx.gameTexture.MergeFunction;
 import necesse.gfx.gameTooltips.ListGameTooltips;
 import necesse.inventory.InventoryItem;
 import necesse.inventory.InventoryRange;
@@ -75,10 +73,7 @@ public class AutoMinerObject extends GameObject implements SettlementWorkstation
             return GameTexture.fromFile(this.definition.texturePath);
         }
         // Composite the vanilla item icon at runtime so the mod doesn't ship copies of game art
-        GameImage composite = GameImage.fromFile(this.definition.texturePath);
-        GameImage icon = GameImage.fromFile(overlay).resize(ICON_SIZE, ICON_SIZE);
-        composite.merge(icon, ICON_X, ICON_Y, MergeFunction.NORMAL);
-        return composite.upload();
+        return IconTexture.build(this.definition.texturePath, overlay, ICON_X, ICON_Y, ICON_SIZE);
     }
 
     @Override

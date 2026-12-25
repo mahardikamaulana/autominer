@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.3 — 2026-12-26
+
+Works with both Necesse 1.4.1 builds: the normal one and the "new-renderer" beta.
+
+### Fixed
+- **The game no longer crashes on the loading screen with the normal version of Necesse 1.4.1.** v1.2.2 only worked on the "new-renderer" beta.
+- **Miners assigned to a settlement no longer crash the normal version of the game or its dedicated server.**
+
 ## v1.2.2 — 2026-12-25
 
 Targets Necesse 1.4.1. Older game versions should stay on v1.2.1.

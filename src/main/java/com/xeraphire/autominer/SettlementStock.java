@@ -1,7 +1,6 @@
 package com.xeraphire.autominer;
 
-import it.unimi.dsi.fastutil.ints.Int2IntMap;
-import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.WeakHashMap;
 import necesse.inventory.InventoryItem;
@@ -20,13 +19,11 @@ final class SettlementStock {
     public static int recountMs = 1000;
     private static final Map<ServerSettlementData, SettlementStock> STOCKS = new WeakHashMap<>();
 
-    // Has a key for exactly the items that are being counted
-    private final Int2IntOpenHashMap amounts = new Int2IntOpenHashMap();
+    // Has a key for exactly the items that are being counted. Not a fastutil map: the public game build has no fastutil
+    private final Map<Integer, Integer> amounts = new HashMap<>();
     private long countedAt;
 
     private SettlementStock() {
-        // An item that hasn't been counted yet must not look like it has run out
-        this.amounts.defaultReturnValue(Integer.MAX_VALUE);
     }
 
     static SettlementStock of(ServerSettlementData data) {
@@ -42,13 +39,12 @@ final class SettlementStock {
     }
 
     int getAmount(int itemID) {
-        return this.amounts.get(itemID);
+        // An item that hasn't been counted yet must not look like it has run out
+        return this.amounts.getOrDefault(itemID, Integer.MAX_VALUE);
     }
 
     void add(int itemID, int amount) {
-        if (this.amounts.containsKey(itemID)) {
-            this.amounts.put(itemID, this.amounts.get(itemID) + amount);
-        }
+        this.amounts.computeIfPresent(itemID, (id, current) -> current + amount);
     }
 
     private void recount(ServerSettlementData data, int requestedItemID) {
@@ -61,26 +57,17 @@ final class SettlementStock {
                 }
             }
         }
-        Int2IntOpenHashMap stored = new Int2IntOpenHashMap();
-        Int2IntOpenHashMap planned = new Int2IntOpenHashMap();
+        Map<Integer, Integer> stored = new HashMap<>();
+        Map<Integer, Integer> planned = new HashMap<>();
         for (SettlementInventory storage : data.storageManager.getStorage()) {
             // The planned contents include what settlers are carrying here, but the game only updates them every 10
             // seconds and hasn't any before its first settlement job tick. Trust whichever is larger
             this.countItems(storage, false, stored);
             this.countItems(storage, true, planned);
-            if (!stored.isEmpty()) {
-                for (Int2IntMap.Entry entry : stored.int2IntEntrySet()) {
-                    int itemID = entry.getIntKey();
-                    this.add(itemID, Math.max(entry.getIntValue(), planned.remove(itemID)));
-                }
-                stored.clear();
-            }
-            if (!planned.isEmpty()) {
-                for (Int2IntMap.Entry entry : planned.int2IntEntrySet()) {
-                    this.add(entry.getIntKey(), entry.getIntValue());
-                }
-                planned.clear();
-            }
+            planned.forEach((itemID, amount) -> stored.merge(itemID, amount, Math::max));
+            stored.forEach(this::add);
+            stored.clear();
+            planned.clear();
         }
         for (SettlementWorkstation workstation : data.storageManager.getWorkstations()) {
             SettlementWorkstationLevelObject workstationObject = workstation.getWorkstationObject();
@@ -95,12 +82,12 @@ final class SettlementStock {
         }
     }
 
-    private void countItems(SettlementInventory storage, boolean planned, Int2IntOpenHashMap found) {
+    private void countItems(SettlementInventory storage, boolean planned, Map<Integer, Integer> found) {
         // The planned contents are only reachable through this filter; matching nothing makes it visit every item
         storage.getItemCount(item -> {
             int itemID = item.item.getID();
             if (this.amounts.containsKey(itemID)) {
-                found.addTo(itemID, item.getAmount());
+                found.merge(itemID, item.getAmount(), Integer::sum);
             }
             return false;
         }, Integer.MAX_VALUE, planned);
