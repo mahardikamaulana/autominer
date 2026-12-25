@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
-import java.util.function.Predicate;
 import necesse.engine.network.PacketReader;
 import necesse.engine.network.PacketWriter;
 import necesse.engine.save.LoadData;
@@ -17,9 +16,7 @@ import necesse.inventory.recipe.Recipe;
 import necesse.inventory.recipe.Tech;
 import necesse.level.maps.Level;
 import necesse.level.maps.levelData.settlementData.ServerSettlementData;
-import necesse.level.maps.levelData.settlementData.SettlementInventory;
 import necesse.level.maps.levelData.settlementData.SettlementWorkstation;
-import necesse.level.maps.levelData.settlementData.SettlementWorkstationLevelObject;
 import necesse.level.maps.levelData.settlementData.SettlementWorkstationRecipe;
 
 public class AutoMinerObjectEntity extends AnyLogFueledProcessingTechInventoryObjectEntity {
@@ -28,15 +25,32 @@ public class AutoMinerObjectEntity extends AnyLogFueledProcessingTechInventoryOb
     public static int defaultRecipeProcessTime = 8000;
     // How often an idle miner re-reads its settlement recipes to see if it should start (or stop) again
     public static int settlementDemandRefreshMs = 1000;
+    // Time jumps longer than this, such as after loading a region, are caught up in batches of crafts. Has to stay well
+    // above the second or so that passes per tick while players sleep: catching up sends clients a packet every time
+    public static int catchUpThresholdMs = 5000;
+    // Real time all miners together may spend on catching up per window of about one server tick; the rest waits for
+    // the next. Sending clients the results comes on top
+    public static long catchUpBudgetNanos = 7_000_000L;
+    private static final long CATCH_UP_WINDOW_NANOS = 50_000_000L;
+    private static long catchUpWindowStart = System.nanoTime();
+    private static long catchUpNanosUsed;
     public final AutoMinerDefinition definition;
     private boolean burningFreeFuel = false;
+    // Server-only: the requireFuel value clients were last told
+    private boolean announcedRequireFuel = true;
+    // Client-only: the server's requireFuel, which this client's own config may not match; null before the first packet
+    private Boolean serverRequireFuel;
     // Server-only: the settlement workstation this miner is registered as, or null when it runs standalone
     private SettlementWorkstation settlementWorkstation;
     // Server-only: the recipe entry that still wants output; null while managed means the settlement wants no more
     private SettlementWorkstationRecipe demandRecipe;
-    // Server-only: settlement stock of the item at the last scan, plus what this miner has made since
-    private int demandStoredEstimate;
+    // Server-only: the settlement's shared stock count, or null while standalone
+    private SettlementStock settlementStock;
     private long nextSettlementDemandCheck;
+    // Time still to catch up on when the budget ran out first
+    private long catchUpTime;
+    // Crafts finished while catching up that still have to be put in the output slots
+    private int unstoredCrafts;
 
     public AutoMinerObjectEntity(Level level, AutoMinerDefinition definition, int x, int y, Tech... techs) {
         super(level, definition != null ? definition.stringID : "autominer", x, y, 2, 2, false, false, true, techs);
@@ -47,12 +61,14 @@ public class AutoMinerObjectEntity extends AnyLogFueledProcessingTechInventoryOb
         return this.burningFreeFuel;
     }
 
+    private boolean isFuelRequired() {
+        return this.serverRequireFuel != null ? this.serverRequireFuel : AutoMinerConfig.isRequireFuel();
+    }
+
+    // The miner starts and stops on its own, so keeping the fuel lit would only waste logs while it's idle
     @Override
-    public boolean isFuelRunning() {
-        if (this.burningFreeFuel && AutoMinerConfig.isRequireFuel()) {
-            return false;
-        }
-        return super.isFuelRunning();
+    public boolean shouldBeAbleToChangeKeepFuelRunning() {
+        return false;
     }
 
     @Override
@@ -75,9 +91,8 @@ public class AutoMinerObjectEntity extends AnyLogFueledProcessingTechInventoryOb
     @Override
     public int getProcessTime(Recipe recipe) {
         if (this.definition != null && this.definition.isFuelRatioLocked() && AutoMinerConfig.isRequireFuel()) {
-            // Tie output to fuel burn so wood miners always yield exactly fuelLogRatio logs per log, whatever the settings
-            int duration = Math.max(1, AutoMinerConfig.getFuelDuration());
-            return Math.max(50, logFuelTime * duration / this.definition.fuelLogRatio);
+            // Scale with fuel burn time and ignore speed, so each log or skull burned always yields the same output
+            return this.definition.processTimeMs * Math.max(1, AutoMinerConfig.getFuelDuration());
         }
         int baseTime = this.definition != null ? this.definition.processTimeMs : defaultRecipeProcessTime;
         int speed = Math.max(1, AutoMinerConfig.getMiningSpeed());
@@ -86,7 +101,7 @@ public class AutoMinerObjectEntity extends AnyLogFueledProcessingTechInventoryOb
 
     @Override
     public boolean canUseFuel() {
-        if (!AutoMinerConfig.isRequireFuel()) {
+        if (!this.isFuelRequired()) {
             return true;
         }
         return super.canUseFuel();
@@ -94,9 +109,9 @@ public class AutoMinerObjectEntity extends AnyLogFueledProcessingTechInventoryOb
 
     @Override
     public int getNextFuelBurnTime(boolean consume) {
-        if (!AutoMinerConfig.isRequireFuel()) {
+        if (!this.isFuelRequired()) {
             if (consume) {
-                this.setBurningFreeFuel(true);
+                this.burningFreeFuel = true;
             }
             return this.getFuelTime(null);
         }
@@ -107,7 +122,7 @@ public class AutoMinerObjectEntity extends AnyLogFueledProcessingTechInventoryOb
             return 0;
         });
         if (consume && burnTime > 0) {
-            this.setBurningFreeFuel(false);
+            this.burningFreeFuel = false;
         }
         return burnTime;
     }
@@ -120,8 +135,240 @@ public class AutoMinerObjectEntity extends AnyLogFueledProcessingTechInventoryOb
 
     @Override
     public void serverTick() {
+        this.applyRequireFuelSetting();
         this.refreshSettlementDemand(false);
+        long now = this.useWorldTime ? this.getWorldEntity().getWorldTime() : this.getWorldEntity().getTime();
+        long elapsed = this.lastTickedTime == 0L ? 0L : Math.max(0L, now - this.lastTickedTime);
+        boolean outputFull = this.isOutputFull();
+        if (outputFull || this.isOutOfFuel()) {
+            if (this.isStopFinal(outputFull)) {
+                // Nothing can change, but the base tick would retry the craft, or send clients a packet, on every tick.
+                // With no time passed it only syncs the inventory and real changes
+                this.lastTickedTime = now;
+            }
+        } else if (this.catchUpTime > 0L || elapsed > catchUpThresholdMs) {
+            this.catchUpTime += elapsed;
+            this.catchUpWithinBudget();
+            // The time is dealt with, so leave only the syncing to the base tick
+            this.lastTickedTime = now;
+            boolean forceUpdate = this.forceUpdate;
+            this.forceUpdate = false;
+            super.serverTick();
+            this.forceUpdate |= forceUpdate;
+            return;
+        }
         super.serverTick();
+    }
+
+    private boolean isOutputFull() {
+        return this.lastProcessingHash != 0 && this.remainingProcessingTime <= 0 && this.getOutputSpaceInCrafts(1) == 0;
+    }
+
+    private boolean isOutOfFuel() {
+        return this.lastProcessingHash != 0
+                && this.remainingFuelTime <= 0
+                && this.usedProcessingTime == 0
+                && this.processingPaused
+                && !this.canUseFuel();
+    }
+
+    // Whether the base tick has already put a stopped miner in its final state. Slot changes set forceUpdate
+    private boolean isStopFinal(boolean outputFull) {
+        if (this.forceUpdate) {
+            return false;
+        }
+        return outputFull ? this.fuelPaused && !this.processingPaused : !this.fuelPaused && this.usedFuelTime == 0;
+    }
+
+    void catchUpWithinBudget() {
+        long start = System.nanoTime();
+        if (start - catchUpWindowStart >= CATCH_UP_WINDOW_NANOS) {
+            catchUpWindowStart = start;
+            catchUpNanosUsed = 0L;
+        }
+        long nanosLeft = catchUpBudgetNanos - catchUpNanosUsed;
+        if (nanosLeft > 0L) {
+            this.markProgressDirty();
+            this.catchUpTime = this.catchUp(this.catchUpTime, start, nanosLeft);
+            this.storeCrafts();
+            catchUpNanosUsed += System.nanoTime() - start;
+        }
+    }
+
+    // Same outcome as the base tick over this much time, but whole runs of crafts are done in one step. Returns the
+    // time left when the nanoseconds since start are used up. A miner that stops loses the rest, like in the base tick
+    private long catchUp(long time, long start, long maxNanos) {
+        ProductionRecipe recipe = this.definition.object.productionRecipe;
+        boolean canBatch = !recipe.hasCraftedListeners();
+        int space = canBatch ? this.getOutputSpaceInCrafts(Integer.MAX_VALUE / recipe.resultAmount) : 0;
+        boolean started = false;
+        while (time > 0L || this.forceUpdate) {
+            // Always take one step, so even a very slow server gets there
+            if (started && System.nanoTime() - start > maxNanos) {
+                return time;
+            }
+            started = true;
+            if (this.forceUpdate) {
+                this.forceUpdate = false;
+                NextProcessTask next = this.getNextProcessTask();
+                int nextHash = next != null ? next.recipeHash : 0;
+                if (this.lastProcessingHash != nextHash || next == null) {
+                    this.lastProcessingHash = nextHash;
+                    this.remainingProcessingTime = next != null ? next.processTime : 0;
+                    this.usedProcessingTime = 0;
+                }
+            }
+            if (this.lastProcessingHash == 0) {
+                // The settlement wants no more
+                if (this.remainingFuelTime <= 0) {
+                    this.usedFuelTime = 0;
+                }
+                this.fuelPaused = true;
+                this.processingPaused = true;
+                return 0L;
+            }
+            if (this.remainingFuelTime <= 0 && !this.useFuel(true)) {
+                this.remainingProcessingTime += this.usedProcessingTime;
+                this.usedProcessingTime = 0;
+                this.processingPaused = true;
+                this.usedFuelTime = 0;
+                this.fuelPaused = false;
+                return 0L;
+            }
+            this.processingPaused = false;
+
+            int crafts = canBatch ? Math.min(space, this.getBatchSize(time)) : 0;
+            if (crafts > 0) {
+                int batchTime = crafts * this.remainingProcessingTime;
+                this.remainingFuelTime -= batchTime;
+                this.usedFuelTime += batchTime;
+                time -= batchTime;
+                space -= crafts;
+                this.finishUnstoredCrafts(crafts);
+                continue;
+            }
+
+            int step = (int)Math.max(0L, Math.min(time, Math.min(this.remainingFuelTime, this.remainingProcessingTime)));
+            this.remainingFuelTime -= step;
+            this.usedFuelTime += step;
+            this.remainingProcessingTime -= step;
+            this.usedProcessingTime += step;
+            time -= step;
+            boolean outputFull = false;
+            if (this.remainingProcessingTime > 0) {
+                this.fuelPaused = false;
+            } else if (canBatch && space > 0) {
+                --space;
+                this.finishUnstoredCrafts(1);
+            } else if (!canBatch && this.processInput()) {
+                this.finishCraft();
+            } else {
+                this.fuelPaused = true;
+                outputFull = true;
+            }
+            if (this.remainingFuelTime <= 0) {
+                this.usedFuelTime = 0;
+                this.fuelPaused = false;
+                this.forceNextUpdate();
+            }
+            if (outputFull) {
+                return 0L;
+            }
+        }
+        return time;
+    }
+
+    private void finishUnstoredCrafts(int crafts) {
+        this.unstoredCrafts += crafts;
+        this.creditCrafts(crafts);
+        this.finishCraft();
+    }
+
+    private void storeCrafts() {
+        if (this.unstoredCrafts > 0) {
+            Recipe recipe = this.definition.object.productionRecipe;
+            int amount = this.unstoredCrafts * recipe.resultAmount;
+            this.unstoredCrafts = 0;
+            // Filling the slots forces an update, but whether one is due was already decided craft by craft
+            boolean forceUpdate = this.forceUpdate;
+            this.addOutput(recipe.resultItem.copy(amount));
+            this.forceUpdate = forceUpdate;
+            this.announceCrafts();
+        }
+    }
+
+    private void finishCraft() {
+        this.lastProcessingHash = 0;
+        this.remainingProcessingTime = 0;
+        this.usedProcessingTime = 0;
+        this.forceNextUpdate();
+    }
+
+    // How many identical crafts, starting with the one just begun, fit before anything else happens: time or fuel
+    // ends, or the settlement's limit is reached
+    private int getBatchSize(long time) {
+        int processTime = this.remainingProcessingTime;
+        if (this.usedProcessingTime != 0 || processTime <= 0 || processTime != this.getProcessTime(null)) {
+            return 0;
+        }
+        int crafts = (int)((Math.min(time, this.remainingFuelTime) - 1L) / processTime);
+        return Math.min(crafts, this.getDemandInCrafts());
+    }
+
+    private int getDemandInCrafts() {
+        if (this.settlementWorkstation == null) {
+            return Integer.MAX_VALUE;
+        }
+        SettlementWorkstationRecipe recipe = this.demandRecipe;
+        if (recipe == null || recipe.removed) {
+            return 0;
+        }
+        return getDemandInCrafts(recipe.mode, recipe.modeCount, recipe.recipe.resultAmount, this.storedCount(recipe));
+    }
+
+    static int getDemandInCrafts(SettlementWorkstationRecipe.Mode mode, int modeCount, int resultAmount, IntSupplier storedCount) {
+        switch (mode) {
+            case DO_FOREVER:
+                return Integer.MAX_VALUE;
+            case DO_COUNT:
+                return Math.max(0, modeCount);
+            case DO_UNTIL:
+                return modeCount > 0 ? Math.max(0, modeCount - storedCount.getAsInt() + resultAmount - 1) / resultAmount : 0;
+            default:
+                return 0;
+        }
+    }
+
+    private int getOutputSpaceInCrafts(int maxCrafts) {
+        Recipe recipe = this.definition.object.productionRecipe;
+        return this.getOutputSpace(recipe.resultItem.copy(maxCrafts * recipe.resultAmount)) / recipe.resultAmount;
+    }
+
+    private int getOutputSpace(InventoryItem item) {
+        return this.inventory.canAddItem(this.getLevel(), null, item, this.fuelSlots + this.inputSlots, this.inventory.getSize() - 1, "add", true, false);
+    }
+
+    // The base version tries it out on a copy of the whole inventory
+    @Override
+    public boolean canAddOutput(InventoryItem... outputItems) {
+        return outputItems.length == 1 ? this.getOutputSpace(outputItems[0]) >= outputItems[0].getAmount() : super.canAddOutput(outputItems);
+    }
+
+    // Reacts to requireFuel changes, including ones made while this miner was unloaded
+    void applyRequireFuelSetting() {
+        boolean requireFuel = AutoMinerConfig.isRequireFuel();
+        if (requireFuel != this.announcedRequireFuel) {
+            this.announcedRequireFuel = requireFuel;
+            this.markProgressDirty();
+        }
+        if (requireFuel && this.burningFreeFuel) {
+            // The base tick keeps producing for as long as fuel time is left, so free fuel has to be taken away
+            this.burningFreeFuel = false;
+            this.remainingFuelTime = 0;
+            this.usedFuelTime = 0;
+            this.markProgressDirty();
+            this.forceNextUpdate();
+        }
     }
 
     @Override
@@ -129,21 +376,24 @@ public class AutoMinerObjectEntity extends AnyLogFueledProcessingTechInventoryOb
         // A craft already under way always finishes: slot updates (fuel delivered, output taken) also land here,
         // and dropping the craft would waste the fuel it already burned
         if (this.lastProcessingHash == 0) {
-            // Before each new craft, re-scan only once the cached demand looks used up, so offline catch-up
-            // doesn't scan settlement storage once per craft
+            // Before each new craft, look for another recipe entry only once the current one looks used up
             if (this.settlementWorkstation != null && !this.isCachedDemandValid()) {
+                // This can recount the settlement's stock, which has to include everything made so far
+                this.storeCrafts();
                 this.refreshSettlementDemand(true);
             }
             if (!this.canProduce()) {
                 return null;
             }
         }
-        return super.getNextProcessTask();
+        // Without ingredients there is always a craft to do, so the base version's recipe search isn't needed
+        Recipe recipe = this.definition.object.productionRecipe;
+        return new NextProcessTask(recipe.getRecipeHash(), this.getProcessTime(recipe));
     }
 
     private boolean isCachedDemandValid() {
         SettlementWorkstationRecipe recipe = this.demandRecipe;
-        return recipe != null && !recipe.removed && hasDemand(recipe.mode, recipe.modeCount, () -> this.demandStoredEstimate);
+        return recipe != null && !recipe.removed && hasDemand(recipe.mode, recipe.modeCount, this.storedCount(recipe));
     }
 
     @Override
@@ -151,16 +401,34 @@ public class AutoMinerObjectEntity extends AnyLogFueledProcessingTechInventoryOb
         if (!super.processInput()) {
             return false;
         }
-        SettlementWorkstationRecipe recipe = this.demandRecipe;
-        if (this.settlementWorkstation != null && recipe != null) {
-            if (recipe.mode == SettlementWorkstationRecipe.Mode.DO_COUNT && recipe.modeCount > 0) {
-                // Count real output against "do X times"; settlers no longer run their own no-op craft jobs here
-                recipe.onCrafted(this.settlementWorkstation, 1);
-            } else if (recipe.mode == SettlementWorkstationRecipe.Mode.DO_UNTIL) {
-                this.demandStoredEstimate += recipe.recipe.resultAmount;
-            }
-        }
+        this.creditCrafts(1);
+        this.announceCrafts();
         return true;
+    }
+
+    private void creditCrafts(int crafts) {
+        if (this.settlementWorkstation == null) {
+            return;
+        }
+        Recipe made = this.definition.object.productionRecipe;
+        this.settlementStock.add(made.resultItem.item.getID(), crafts * made.resultAmount);
+        SettlementWorkstationRecipe recipe = this.demandRecipe;
+        if (recipe != null && recipe.mode == SettlementWorkstationRecipe.Mode.DO_COUNT) {
+            // Count real output against "do X times"; settlers no longer run their own no-op craft jobs here
+            recipe.modeCount = Math.max(0, recipe.modeCount - crafts);
+        }
+    }
+
+    // Tells players who have the workstation's settings open about the new "do X times" count
+    private void announceCrafts() {
+        SettlementWorkstationRecipe recipe = this.demandRecipe;
+        if (this.settlementWorkstation != null && recipe != null && recipe.mode == SettlementWorkstationRecipe.Mode.DO_COUNT) {
+            recipe.onCrafted(this.settlementWorkstation, 0);
+        }
+    }
+
+    private IntSupplier storedCount(SettlementWorkstationRecipe recipe) {
+        return () -> this.settlementStock.getAmount(recipe.recipe.resultItem.item.getID());
     }
 
     // What this miner holds for settlers to collect; it has no inputs, so nothing else is "expected"
@@ -189,9 +457,13 @@ public class AutoMinerObjectEntity extends AnyLogFueledProcessingTechInventoryOb
 
         ServerSettlementData data = SettlementsWorldData.getSettlementsData(level).getServerDataAtTile(level.getIdentifier(), this.tileX, this.tileY);
         this.settlementWorkstation = data != null ? data.storageManager.getWorkstation(this.tileX, this.tileY) : null;
-        // findDemandRecipe returns right after counting a matching "do until" entry, so the estimate is that entry's
+        this.settlementStock = this.settlementWorkstation != null ? SettlementStock.of(data) : null;
+        // Only "do until" entries read the stock, so settlements without one never count it
         this.demandRecipe = this.settlementWorkstation != null
-                ? findDemandRecipe(this.settlementWorkstation.recipes, recipe -> () -> this.demandStoredEstimate = countSettlementItems(data, recipe))
+                ? findDemandRecipe(this.settlementWorkstation.recipes, recipe -> () -> {
+                    this.settlementStock.recountIfOld(data, now, recipe.recipe.resultItem.item.getID());
+                    return this.storedCount(recipe).getAsInt();
+                })
                 : null;
 
         if (!couldProduce && this.canProduce()) {
@@ -211,54 +483,7 @@ public class AutoMinerObjectEntity extends AnyLogFueledProcessingTechInventoryOb
     }
 
     static boolean hasDemand(SettlementWorkstationRecipe.Mode mode, int modeCount, IntSupplier storedCount) {
-        switch (mode) {
-            case DO_FOREVER:
-                return true;
-            case DO_COUNT:
-                return modeCount > 0;
-            case DO_UNTIL:
-                return modeCount > 0 && storedCount.getAsInt() < modeCount;
-            default:
-                return false;
-        }
-    }
-
-    // Worker-free version of the count vanilla "do until" uses: settlement storage plus items waiting in workstations
-    private int countSettlementItems(ServerSettlementData data, SettlementWorkstationRecipe recipe) {
-        Level level = this.getLevel();
-        InventoryItem result = recipe.recipe.resultItem;
-        Predicate<InventoryItem> filter = item -> item.equals(level, result, true, true, "equals");
-        int max = recipe.modeCount;
-        int count = 0;
-        for (SettlementInventory storage : data.storageManager.getStorage()) {
-            count += storage.getItemCount(filter, max - count, true);
-            if (count >= max) {
-                return count;
-            }
-        }
-        for (SettlementWorkstation workstation : data.storageManager.getWorkstations()) {
-            SettlementWorkstationLevelObject workstationObject = workstation.getWorkstationObject();
-            if (workstationObject == null) {
-                continue;
-            }
-            for (InventoryItem item : workstationObject.getCurrentAndFutureProcessingOutputs()) {
-                if (item != null && filter.test(item)) {
-                    count += item.getAmount();
-                    if (count >= max) {
-                        return count;
-                    }
-                }
-            }
-        }
-        return count;
-    }
-
-    private void setBurningFreeFuel(boolean burningFreeFuel) {
-        if (this.burningFreeFuel != burningFreeFuel) {
-            this.burningFreeFuel = burningFreeFuel;
-            // The flag rides on the progress packet, so clients see free-fuel cutoffs too
-            this.markProgressDirty();
-        }
+        return getDemandInCrafts(mode, modeCount, 1, storedCount) > 0;
     }
 
     // Persist the free-fuel flag so a free burn in progress can't survive a reload with requireFuel enabled
@@ -266,35 +491,39 @@ public class AutoMinerObjectEntity extends AnyLogFueledProcessingTechInventoryOb
     public void addSaveData(SaveData save) {
         super.addSaveData(save);
         save.addBoolean("burningFreeFuel", this.burningFreeFuel);
+        save.addLong("catchUpTime", this.catchUpTime);
     }
 
     @Override
     public void applyLoadData(LoadData save) {
         super.applyLoadData(save);
         this.burningFreeFuel = save.getBoolean("burningFreeFuel", false);
+        this.catchUpTime = save.getLong("catchUpTime", 0L, false);
+        // Older versions offered the keep-fuel toggle; it can't be switched off any more, so don't load it as on
+        this.keepFuelRunning = false;
     }
 
     @Override
     public void setupContentPacket(PacketWriter writer) {
         super.setupContentPacket(writer);
-        writer.putNextBoolean(this.burningFreeFuel);
+        writer.putNextBoolean(AutoMinerConfig.isRequireFuel());
     }
 
     @Override
     public void applyContentPacket(PacketReader reader) {
         super.applyContentPacket(reader);
-        this.burningFreeFuel = reader.getNextBoolean();
+        this.serverRequireFuel = reader.getNextBoolean();
     }
 
     @Override
     public void setupProgressPacket(PacketWriter writer) {
         super.setupProgressPacket(writer);
-        writer.putNextBoolean(this.burningFreeFuel);
+        writer.putNextBoolean(AutoMinerConfig.isRequireFuel());
     }
 
     @Override
     public void applyProgressPacket(PacketReader reader) {
         super.applyProgressPacket(reader);
-        this.burningFreeFuel = reader.getNextBoolean();
+        this.serverRequireFuel = reader.getNextBoolean();
     }
 }

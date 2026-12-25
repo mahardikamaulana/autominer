@@ -9,7 +9,6 @@ import necesse.engine.save.SaveData;
 import necesse.inventory.Inventory;
 import necesse.inventory.InventoryItem;
 import necesse.inventory.item.Item;
-import necesse.inventory.recipe.Recipe;
 import necesse.inventory.recipe.Tech;
 import necesse.level.maps.levelData.settlementData.SettlementWorkstation;
 import necesse.level.maps.levelData.settlementData.SettlementWorkstationRecipe;
@@ -74,7 +73,7 @@ class AutoMinerMechanicsTest {
         throw new NoSuchFieldException(name);
     }
 
-    private AutoMinerObject allocateObject(AutoMinerDefinition def, Recipe prodRecipe) throws Exception {
+    private AutoMinerObject allocateObject(AutoMinerDefinition def, ProductionRecipe prodRecipe) throws Exception {
         AutoMinerObject obj = (AutoMinerObject) UNSAFE.allocateInstance(AutoMinerObject.class);
         Field defField = AutoMinerObject.class.getDeclaredField("definition");
         defField.setAccessible(true);
@@ -138,6 +137,19 @@ class AutoMinerMechanicsTest {
         int logsPerLogBurned = entity.getFuelTime(null) / entity.getProcessTime(null);
         assertEquals(AutoMinerDefinition.WOOD_LOG_RATIO, logsPerLogBurned);
         assertEquals(0, entity.getFuelTime(null) % entity.getProcessTime(null));
+    }
+
+    @ParameterizedTest(name = "speed={0}x, fuelDuration={1}x")
+    @CsvSource({
+            "1, 1", "10, 1", "1, 10", "10, 10", "3, 7"
+    })
+    @DisplayName("Fuel skull miners yield 5 skulls per skull burned regardless of settings")
+    void skullMinerFuelRatioLocked(int speed, int duration) throws Exception {
+        AutoMinerObjectEntity entity = allocateEntity(findDefinition("autominerfuelskull"));
+        AutoMinerConfig.setMiningSpeed(speed);
+        AutoMinerConfig.setFuelDuration(duration);
+
+        assertEquals(5 * entity.getProcessTime(null), entity.getFuelTime(allocateInventoryItem("fuelskull")));
     }
 
     @ParameterizedTest(name = "speed={0}x -> {1}ms")
@@ -206,7 +218,7 @@ class AutoMinerMechanicsTest {
 
         AutoMinerObjectEntity tier4Entity = allocateEntity(tier4Def);
 
-        Recipe dummyRecipe = mock(Recipe.class);
+        ProductionRecipe dummyRecipe = mock(ProductionRecipe.class);
         AutoMinerObject tier1Obj = allocateObject(tier1Def, dummyRecipe);
         AutoMinerObject tier4Obj = allocateObject(tier4Def, dummyRecipe);
 
@@ -218,7 +230,7 @@ class AutoMinerMechanicsTest {
     }
 
     @Test
-    @DisplayName("Toggling requireFuel from false to true cuts off active virtual free fuel immediately")
+    @DisplayName("Toggling requireFuel from false to true takes away the free fuel that is left")
     void freeFuelCutoffWhenRequireFuelReEnabled() throws Exception {
         AutoMinerObjectEntity entity = allocateEntity(AutoMinerDefinition.DEFINITIONS[0]);
 
@@ -226,19 +238,57 @@ class AutoMinerMechanicsTest {
         assertTrue(entity.canUseFuel());
         assertEquals(60000, entity.getNextFuelBurnTime(true));
         assertTrue(entity.isBurningFreeFuel());
+        setInt(entity, "remainingFuelTime", 40000);
+        setInt(entity, "usedFuelTime", 20000);
 
-        // Re-enable fuel requirement mid-burn -> isFuelRunning must immediately return false
+        entity.applyRequireFuelSetting();
+        assertEquals(40000, getInt(entity, "remainingFuelTime"));
+
         AutoMinerConfig.setRequireFuel(true);
+        entity.applyRequireFuelSetting();
+        assertEquals(0, getInt(entity, "remainingFuelTime"));
+        assertEquals(0, getInt(entity, "usedFuelTime"));
         assertFalse(entity.isFuelRunning());
     }
 
     @Test
-    @DisplayName("Free-fuel flag survives a save/load round trip")
-    void freeFuelFlagPersists() throws Exception {
+    @DisplayName("Fuel paid for with logs is kept when requireFuel is toggled")
+    void paidFuelSurvivesRequireFuelToggle() throws Exception {
+        AutoMinerObjectEntity entity = allocateEntity(AutoMinerDefinition.DEFINITIONS[0]);
+        setInt(entity, "remainingFuelTime", 40000);
+
+        AutoMinerConfig.setRequireFuel(false);
+        entity.applyRequireFuelSetting();
+        AutoMinerConfig.setRequireFuel(true);
+        entity.applyRequireFuelSetting();
+        assertEquals(40000, getInt(entity, "remainingFuelTime"));
+    }
+
+    private static void setInt(Object target, String field, int value) throws Exception {
+        Field f = findField(target.getClass(), field);
+        f.setAccessible(true);
+        f.setInt(target, value);
+    }
+
+    private static int getInt(Object target, String field) throws Exception {
+        Field f = findField(target.getClass(), field);
+        f.setAccessible(true);
+        return f.getInt(target);
+    }
+
+    @Test
+    @DisplayName("The free-fuel flag and postponed catch-up survive a save/load round trip; the old keep-fuel toggle doesn't")
+    void stateSurvivesSaveAndLoad() throws Exception {
         AutoMinerObjectEntity entity = allocateEntity(AutoMinerDefinition.DEFINITIONS[0]);
         AutoMinerConfig.setRequireFuel(false);
         entity.getNextFuelBurnTime(true);
         assertTrue(entity.isBurningFreeFuel());
+        setInt(entity, "remainingFuelTime", 40000);
+        // Saved by a version that still offered the toggle
+        entity.setKeepFuelRunning(true);
+        Field catchUpField = findField(AutoMinerObjectEntity.class, "catchUpTime");
+        catchUpField.setAccessible(true);
+        catchUpField.setLong(entity, 86_400_000L);
 
         // The base class saves its inventory, which the bare test entity lacks
         Field inventoryField = findField(AutoMinerObjectEntity.class, "inventory");
@@ -250,24 +300,30 @@ class AutoMinerMechanicsTest {
         UNSAFE.putObject(restored, UNSAFE.objectFieldOffset(inventoryField), new Inventory(6));
         restored.applyLoadData(save.toLoadData());
         assertTrue(restored.isBurningFreeFuel());
+        assertEquals(40000, getInt(restored, "remainingFuelTime"));
+        assertFalse(restored.shouldKeepFuelRunning());
+        assertEquals(86_400_000L, catchUpField.getLong(restored));
 
         // Reloaded with requireFuel enabled: the leftover free burn must not keep the miner running
         AutoMinerConfig.setRequireFuel(true);
-        assertFalse(restored.isFuelRunning());
+        restored.applyRequireFuelSetting();
+        assertEquals(0, getInt(restored, "remainingFuelTime"));
     }
 
     @Test
-    @DisplayName("Free-fuel flag is carried to clients by the progress packet")
-    void freeFuelFlagSyncsToClients() throws Exception {
+    @DisplayName("Clients follow the server's requireFuel from the progress packet, not their own config")
+    void requireFuelSyncsToClients() throws Exception {
         AutoMinerObjectEntity server = allocateEntity(AutoMinerDefinition.DEFINITIONS[0]);
         AutoMinerConfig.setRequireFuel(false);
-        server.getNextFuelBurnTime(true);
 
         Packet packet = new Packet();
         server.setupProgressPacket(new PacketWriter(packet));
         AutoMinerObjectEntity client = allocateEntity(AutoMinerDefinition.DEFINITIONS[0]);
         client.applyProgressPacket(new PacketReader(packet));
-        assertTrue(client.isBurningFreeFuel());
+
+        AutoMinerConfig.setRequireFuel(true);
+        assertTrue(client.canUseFuel());
+        assertTrue(client.hasFuel());
     }
 
     @Test
@@ -305,6 +361,22 @@ class AutoMinerMechanicsTest {
     @DisplayName("Settlement recipe modes decide whether the miner should keep producing")
     void settlementDemandByMode(SettlementWorkstationRecipe.Mode mode, int modeCount, int stored, boolean expected) {
         assertEquals(expected, AutoMinerObjectEntity.hasDemand(mode, modeCount, () -> stored));
+    }
+
+    @ParameterizedTest(name = "{0} count={1} result={2} stored={3} -> {4} crafts")
+    @CsvSource({
+            "DO_FOREVER, 0, 2, 0, 2147483647",
+            "DO_COUNT, 7, 2, 0, 7",
+            "DO_COUNT, 0, 2, 0, 0",
+            "DO_UNTIL, 1000, 2, 990, 5",
+            "DO_UNTIL, 25, 2, 0, 13",
+            "DO_UNTIL, 25, 2, 24, 1",
+            "DO_UNTIL, 25, 2, 25, 0",
+            "DO_UNTIL, 25, 1, 400, 0"
+    })
+    @DisplayName("Settlement recipe modes decide how many more crafts are wanted")
+    void settlementDemandInCrafts(SettlementWorkstationRecipe.Mode mode, int modeCount, int resultAmount, int stored, int expected) {
+        assertEquals(expected, AutoMinerObjectEntity.getDemandInCrafts(mode, modeCount, resultAmount, () -> stored));
     }
 
     @Test
@@ -349,7 +421,7 @@ class AutoMinerMechanicsTest {
     @Test
     @DisplayName("Settlers never queue no-op craft jobs at a miner")
     void settlersDoNotCraftAtMiner() throws Exception {
-        AutoMinerObject obj = allocateObject(AutoMinerDefinition.DEFINITIONS[0], mock(Recipe.class));
+        AutoMinerObject obj = allocateObject(AutoMinerDefinition.DEFINITIONS[0], mock(ProductionRecipe.class));
         assertFalse(obj.canCurrentlyCraft(null, 0, 0, obj.productionRecipe));
     }
 }

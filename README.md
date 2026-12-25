@@ -2,7 +2,7 @@
 
 ![Preview](src/main/resources/preview.png)
 
-An automated mining and resource generation mod for **Necesse** (v1.3.3+).
+An automated mining and resource generation mod for **Necesse** (v1.4.1+).
 
 Adds placeable automated miners for 75 ores, gems, stone types, wood logs, mob drops, and endgame crafting materials.
 
@@ -13,7 +13,7 @@ Adds placeable automated miners for 75 ores, gems, stone types, wood logs, mob d
 - **Settlement Automation**: Settlers keep miners fueled and haul output to storage. Miners obey settlement recipe limits (`Do X times`, `Do until`, `Do forever`). A miner added to a settlement with no recipe stays idle.
 - **Configurable Fuel System**: Optional wood fuel requirement with configurable burn duration.
 - **Configurable Speed**: Adjustable mining speed multiplier (1x to 10x).
-- **In-Game Settings**: Configurable via [CustomSettingsLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3440421710) GUI (`Settings` → `Mod Settings` → `AutoMiner`).
+- **In-Game Settings**: Configurable via [Mod Settings Lib](https://steamcommunity.com/sharedfiles/filedetails/?id=3558238376) (CustomSettingsLib) GUI (`Settings` → `Mod Settings` → `AutoMiner`).
 - **Chat Command Fallback**: Control settings in-game via `/autominer` without extra mods.
 - **Multi-language Support**: English (`en`), Korean (`kr`), German (`de`), and Spanish (`es`).
 
@@ -38,6 +38,7 @@ Adds placeable automated miners for 75 ores, gems, stone types, wood logs, mob d
 ### Tier 4: Fallen Workstation
 - **Endgame Materials**: Upgrade Shards, Alchemy Shards, Altar Dust, Omnicrystal, Shadow Essence, Cryo Essence, Bio Essence, Primordial Essence, Crystal Essence, Radiated Essence, Pristine Gear, Fuel Skull, Ascended Crystal (Shard)
 - **High-Density Fuel**: Fuel Skulls can also be burned in any autominer for 2x the burn duration of standard logs!
+- **Fuel-locked Fuel Skulls**: With fuel required, a Fuel Skull miner always produces 5 skulls per skull burned. The Mining Speed setting doesn't change this.
 
 ### Wood Miners
 Wood miners are crafted purely from their own sapling (40 each, 90 for Deadwood) and take one tile like every other autominer.
@@ -48,7 +49,7 @@ Wood miners are crafted purely from their own sapling (40 each, 90 for Deadwood)
 ## Configuration
 
 ### In-Game UI (via CustomSettingsLib)
-If [CustomSettingsLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3440421710) is installed, navigate to **Settings** → **Mod Settings** → **AutoMiner**:
+If [Mod Settings Lib](https://steamcommunity.com/sharedfiles/filedetails/?id=3558238376) (CustomSettingsLib) is installed, navigate to **Settings** → **Mod Settings** → **AutoMiner**:
 - **Require Wood Log Fuel**: Toggle fuel requirement (Default: `ON`).
 - **Mining Speed Multiplier**: Adjust production rate (1x - 10x).
 - **Fuel Duration Multiplier**: Adjust fuel burn duration (1x - 10x).

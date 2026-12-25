@@ -15,8 +15,8 @@ public class AutoMinerDefinition {
     public final int ingredientAmount;
     public final String showAfter;
     public final int processTimeMs;
-    // Logs produced per log burned; locks wood miners to a fixed ratio so speed settings can't mint free fuel
-    public final int fuelLogRatio;
+    // Miners that produce fuel: output per fuel burned stays fixed, so speed settings can't mint free fuel
+    public final boolean fuelRatioLocked;
 
     public Tech tech;
     public AutoMinerObject object;
@@ -36,7 +36,7 @@ public class AutoMinerDefinition {
             int ingredientAmount,
             String showAfter,
             int processTimeMs,
-            int fuelLogRatio
+            boolean fuelRatioLocked
     ) {
         this.stringID = stringID;
         this.texturePath = texturePath;
@@ -48,7 +48,7 @@ public class AutoMinerDefinition {
         this.ingredientAmount = ingredientAmount;
         this.showAfter = showAfter;
         this.processTimeMs = processTimeMs;
-        this.fuelLogRatio = fuelLogRatio;
+        this.fuelRatioLocked = fuelRatioLocked;
     }
 
     public AutoMinerDefinition(
@@ -63,16 +63,16 @@ public class AutoMinerDefinition {
             String showAfter,
             int processTimeMs
     ) {
-        this(stringID, texturePath, techID, craftedItem, craftedAmount, craftStation, ingredientItem, ingredientAmount, showAfter, processTimeMs, 0);
+        this(stringID, texturePath, techID, craftedItem, craftedAmount, craftStation, ingredientItem, ingredientAmount, showAfter, processTimeMs, false);
     }
 
     // Wood miner: costs only saplings and produces WOOD_LOG_RATIO logs per log burned (12s per log = 60s log burn / 5)
     private static AutoMinerDefinition wood(String stringID, String log, String sapling, int saplingAmount, String station, String showAfter) {
-        return new AutoMinerDefinition(stringID, WOOD_BASE_TEXTURE, stringID.toUpperCase() + "TECH", log, 1, () -> RecipeTechRegistry.getTech(station), sapling, saplingAmount, showAfter, 12000, WOOD_LOG_RATIO);
+        return new AutoMinerDefinition(stringID, WOOD_BASE_TEXTURE, stringID.toUpperCase() + "TECH", log, 1, () -> RecipeTechRegistry.getTech(station), sapling, saplingAmount, showAfter, 60000 / WOOD_LOG_RATIO, true);
     }
 
     public boolean isFuelRatioLocked() {
-        return this.fuelLogRatio > 0;
+        return this.fuelRatioLocked;
     }
 
     // Game item texture to overlay on the shared base body, or null when the miner ships its own sprite
@@ -205,7 +205,7 @@ public class AutoMinerDefinition {
         new AutoMinerDefinition("autominercrystalessence", "objects/autominercrystalessence", "AUTOMINERCRYSTALESSENCETECH", "crystalessence", 1, () -> RecipeTechRegistry.getTech("fallen"), "crystalessence", 10, "autominerprimordialessence", 24000),
         new AutoMinerDefinition("autominerradiatedessence", "objects/autominerradiatedessence", "AUTOMINERRADIATEDESSENCETECH", "radiatedessence", 1, () -> RecipeTechRegistry.getTech("fallen"), "radiatedessence", 10, "autominercrystalessence", 24000),
         new AutoMinerDefinition("autominerpristinegear", "objects/autominerpristinegear", "AUTOMINERPRISTINEGEARTECH", "pristinegear", 1, () -> RecipeTechRegistry.getTech("fallen"), "pristinegear", 15, "autominerradiatedessence", 24000),
-        new AutoMinerDefinition("autominerfuelskull", "objects/autominerfuelskull", "AUTOMINERFUELSKULLTECH", "fuelskull", 1, () -> RecipeTechRegistry.getTech("fallen"), "fuelskull", 10, "autominerpristinegear", 24000),
+        new AutoMinerDefinition("autominerfuelskull", "objects/autominerfuelskull", "AUTOMINERFUELSKULLTECH", "fuelskull", 1, () -> RecipeTechRegistry.getTech("fallen"), "fuelskull", 10, "autominerpristinegear", 24000, true),
         new AutoMinerDefinition("autominerascendedshard", "objects/autominerascendedshard", "AUTOMINERASCENDEDSHARDTECH", "ascendedshard", 1, () -> RecipeTechRegistry.getTech("fallen"), "ascendedshard", 5, "autominerfuelskull", 30000)
     };
 }

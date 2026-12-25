@@ -2,6 +2,7 @@ package com.xeraphire;
 
 import com.xeraphire.autominer.AutoMinerDefinition;
 import com.xeraphire.autominer.AutoMinerObject;
+import com.xeraphire.autominer.ProductionRecipe;
 import com.xeraphire.autominer.settings.AutoMinerChatCommand;
 import com.xeraphire.autominer.settings.AutoMinerConfig;
 import necesse.engine.commands.CommandsManager;
@@ -23,11 +24,13 @@ public class AutoMiner {
 
     public void init() {
         for (AutoMinerDefinition def : AutoMinerDefinition.DEFINITIONS) {
-            Tech tech = RecipeTechRegistry.registerTech(def.techID, def.techID);
+            // The second ID is the item whose name the tech shows, as in "Made in Stone Auto Miner"
+            Tech tech = RecipeTechRegistry.registerTech(def.techID, def.stringID);
             AutoMinerObject obj = new AutoMinerObject(def, tech);
             def.tech = tech;
             def.object = obj;
-            ObjectRegistry.registerObject(def.stringID, obj, 100.0f, true);
+            // Negative broker value: the game derives it from the station recipe, so miners can't be sold at a profit
+            ObjectRegistry.registerObject(def.stringID, obj, -1.0f, true);
         }
 
         CommandsManager.registerServerCommand(new AutoMinerChatCommand());
@@ -51,7 +54,7 @@ public class AutoMiner {
             Recipes.registerModRecipe(stationRecipe);
 
             // Recipe for the Auto Miner station to produce the resource
-            Recipe productionRecipe = new Recipe(def.craftedItem, def.craftedAmount, def.tech, new Ingredient[0]);
+            ProductionRecipe productionRecipe = new ProductionRecipe(def.craftedItem, def.craftedAmount, def.tech);
             Recipes.registerModRecipe(productionRecipe);
             if (def.object != null) {
                 def.object.productionRecipe = productionRecipe;

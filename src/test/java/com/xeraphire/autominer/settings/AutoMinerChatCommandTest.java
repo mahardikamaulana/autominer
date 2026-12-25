@@ -186,9 +186,11 @@ class AutoMinerChatCommandTest {
 
         List<AutoComplete> boolSuggestions = command.autocomplete(client, server, serverClient, new String[]{"fuel", "t"});
         assertEquals(1, boolSuggestions.size());
+        assertEquals("autominer fuel true", boolSuggestions.get(0).getFullCommand("autominer fuel t").trim());
 
         List<AutoComplete> numSuggestions = command.autocomplete(client, server, serverClient, new String[]{"speed", "1"});
         assertEquals(2, numSuggestions.size()); // "1" and "10"
+        assertEquals("autominer speed 10", numSuggestions.get(1).getFullCommand("autominer speed 1").trim());
 
         List<AutoComplete> extraArgs = command.autocomplete(client, server, serverClient, new String[]{"speed", "1", "extra"});
         assertTrue(extraArgs.isEmpty());

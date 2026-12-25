@@ -17,6 +17,7 @@ import necesse.gfx.camera.GameCamera;
 import necesse.gfx.drawOptions.texture.TextureDrawOptionsEnd;
 import necesse.gfx.drawables.LevelSortedDrawable;
 import necesse.gfx.drawables.OrderableDrawables;
+import necesse.gfx.gameTexture.GameImage;
 import necesse.gfx.gameTexture.GameTexture;
 import necesse.gfx.gameTexture.MergeFunction;
 import necesse.gfx.gameTooltips.ListGameTooltips;
@@ -39,14 +40,17 @@ public class AutoMinerObject extends GameObject implements SettlementWorkstation
     public final AutoMinerDefinition definition;
     public final Tech tech;
     public GameTexture texture;
-    public Recipe productionRecipe;
+    public ProductionRecipe productionRecipe;
 
     public AutoMinerObject(AutoMinerDefinition definition, Tech tech) {
         super(new Rectangle(2, 6, 28, 20));
         this.definition = definition;
         this.tech = tech;
         this.toolType = ToolType.PICKAXE;
-        this.isLightTransparent = false;
+        this.isLightTransparent = true;
+        this.hoverHitbox = new Rectangle(0, -16, 32, 48);
+        this.setItemCategory("objects", "craftingstations");
+        this.setCraftingCategory("craftingstations");
     }
 
     // Panel area on the base body (x 7-25, y 40-58) that holds the resource icon
@@ -71,10 +75,10 @@ public class AutoMinerObject extends GameObject implements SettlementWorkstation
             return GameTexture.fromFile(this.definition.texturePath);
         }
         // Composite the vanilla item icon at runtime so the mod doesn't ship copies of game art
-        GameTexture composite = new GameTexture(GameTexture.fromFile(this.definition.texturePath, true));
-        GameTexture icon = GameTexture.fromFile(overlay, true).resize(ICON_SIZE, ICON_SIZE);
+        GameImage composite = GameImage.fromFile(this.definition.texturePath);
+        GameImage icon = GameImage.fromFile(overlay).resize(ICON_SIZE, ICON_SIZE);
         composite.merge(icon, ICON_X, ICON_Y, MergeFunction.NORMAL);
-        return composite.makeFinal();
+        return composite.upload();
     }
 
     @Override
@@ -82,7 +86,7 @@ public class AutoMinerObject extends GameObject implements SettlementWorkstation
         GameLight light = level.getLightLevel(tileX, tileY);
         int drawX = camera.getTileDrawX(tileX);
         int drawY = camera.getTileDrawY(tileY);
-        final TextureDrawOptionsEnd options = this.texture.initDraw().light(light).pos(drawX, drawY - this.texture.getHeight() + 32);
+        final TextureDrawOptionsEnd options = this.texture.initDraw().addObjectDamageOverlay(this, level, tileX, tileY).light(light).pos(drawX, drawY - this.texture.getHeight() + 32);
         list.add(new LevelSortedDrawable(this, tileX, tileY) {
             @Override
             public int getSortY() {
@@ -143,9 +147,15 @@ public class AutoMinerObject extends GameObject implements SettlementWorkstation
 
     @Override
     public void interact(Level level, int x, int y, PlayerMob player) {
+        super.interact(level, x, y, player);
         if (level.isServer()) {
             CraftingStationContainer.openAndSendContainer(ContainerRegistry.FUELED_PROCESSING_STATION_CONTAINER, player.getServerClient(), level, x, y);
         }
+    }
+
+    @Override
+    protected boolean shouldPlayInteractSound(Level level, int tileX, int tileY) {
+        return true;
     }
 
     public AutoMinerObjectEntity getAutoMinerObjectEntity(Level level, int tileX, int tileY) {

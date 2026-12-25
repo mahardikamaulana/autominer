@@ -35,20 +35,22 @@ class AutoMinerDefinitionTest {
 
     @ParameterizedTest(name = "{index}: {0}")
     @MethodSource("definitionProvider")
-    @DisplayName("Log miners are fuel-ratio locked, cost only saplings, and never beat planting per sapling")
+    @DisplayName("Fuel miners are fuel-ratio locked; log miners cost only saplings and never beat planting per sapling")
     void woodMinersBalanced(AutoMinerDefinition def) {
         boolean producesLog = def.craftedItem.endsWith("log");
-        assertEquals(producesLog, def.isFuelRatioLocked(), "Only log miners may be fuel-ratio locked: " + def.stringID);
+        boolean producesFuel = producesLog || "fuelskull".equals(def.craftedItem);
+        assertEquals(producesFuel, def.isFuelRatioLocked(), "Exactly the miners that make fuel must be fuel-ratio locked: " + def.stringID);
         if (!producesLog) {
             return;
         }
-        assertEquals(AutoMinerDefinition.WOOD_LOG_RATIO, def.fuelLogRatio);
+        double logsPerLogBurned = (double) AutoMinerObjectEntity.logFuelTime / def.processTimeMs;
+        assertEquals(AutoMinerDefinition.WOOD_LOG_RATIO, logsPerLogBurned);
         assertEquals(def.craftedItem.replace("log", "sapling"), def.ingredientItem, "Wood miner must cost its own sapling: " + def.stringID);
         assertEquals(1, def.craftedAmount);
 
         // Vanilla planting yield per sapling: 4.5 logs per ~37.5 min, Deadwood ~3 logs per ~52.5 min
         double plantingLogsPerMinPerSapling = "deadwoodlog".equals(def.craftedItem) ? 3.0 / 52.5 : 4.5 / 37.5;
-        double minerNetLogsPerMin = def.fuelLogRatio - 1;
+        double minerNetLogsPerMin = logsPerLogBurned - 1;
         assertTrue(minerNetLogsPerMin > 0, "Wood miner must net positive wood: " + def.stringID);
         assertTrue(minerNetLogsPerMin / def.ingredientAmount <= plantingLogsPerMinPerSapling,
                 "Wood miner out-produces planting the same saplings: " + def.stringID);

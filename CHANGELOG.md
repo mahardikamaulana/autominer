@@ -1,5 +1,31 @@
 # Changelog
 
+## v1.2.2 — 2026-12-25
+
+Targets Necesse 1.4.1. Older game versions should stay on v1.2.1.
+
+### Fixed
+- **The game no longer crashes on startup with Necesse 1.4.1.**
+- **Turning Require Fuel back on now stops miners that were running on free fuel.** Before, they kept mining until the free fuel ran out, up to 10 minutes at 10x fuel duration, even after a reload.
+- **Selling miners no longer makes free coins.** Every miner used to sell for 100 coins, even one made from 25 stone. The value now follows the recipe cost.
+- **Command suggestions keep the whole command.** `/autominer fuel t` now completes to `/autominer fuel true`.
+- **Multiplayer clients now see the server's fuel setting on miners,** also without the settings library.
+- Miners show cracks while being mined, can be clicked on their upper half, play a sound when opened and no longer block light.
+- Recipe tooltips show the miner's name instead of text like `tech.AUTOMINERSTONETECH`.
+- **"Do until" no longer overshoots after a world loads.** Chests counted as empty for the first seconds, so a miner could make a full batch although the settlement already had enough.
+- Miners that ran out of fuel no longer send network updates all the time, which helps servers with many miners.
+- The settings library link in the README now points to the right mod.
+
+### Performance
+- **"Do until" recipes no longer slow down settlements with many miners.** All miners in a settlement now share one stock count instead of each checking every chest and miner.
+- **Less stutter when many miners catch up after you were away.** Missed production is worked out in one go and spread over several moments when needed.
+- Miners with full output no longer retry on every game tick.
+
+### Changed
+- **Fuel Skull miners always make 5 skulls per skull burned when fuel is required,** whatever the speed and fuel duration settings, like wood miners. Output at default settings is the same as before.
+- Miners are now listed under crafting stations.
+- Removed the "keep fuel running" button from miners. It only burned logs while the miner was idle.
+
 ## v1.2.1 — 2026-11-10
 
 ### Fixed

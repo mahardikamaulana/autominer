@@ -46,14 +46,15 @@ public class AutoMinerChatCommand extends ChatCommand {
             String sub = args[0].toLowerCase();
             String curr = args[1].toLowerCase();
             if (sub.equals("requirefuel") || sub.equals("fuel")) {
-                if ("true".startsWith(curr)) list.add(new AutoComplete(args.length, "true"));
-                if ("false".startsWith(curr)) list.add(new AutoComplete(args.length, "false"));
+                // The first parameter is how many trailing arguments to replace: only the value being typed
+                if ("true".startsWith(curr)) list.add(new AutoComplete(1, "true"));
+                if ("false".startsWith(curr)) list.add(new AutoComplete(1, "false"));
             } else if (sub.equals("speed") || sub.equals("fueltime") || sub.equals("fuelduration")) {
-                if ("1".startsWith(curr)) list.add(new AutoComplete(args.length, "1"));
-                if ("2".startsWith(curr)) list.add(new AutoComplete(args.length, "2"));
-                if ("3".startsWith(curr)) list.add(new AutoComplete(args.length, "3"));
-                if ("5".startsWith(curr)) list.add(new AutoComplete(args.length, "5"));
-                if ("10".startsWith(curr)) list.add(new AutoComplete(args.length, "10"));
+                if ("1".startsWith(curr)) list.add(new AutoComplete(1, "1"));
+                if ("2".startsWith(curr)) list.add(new AutoComplete(1, "2"));
+                if ("3".startsWith(curr)) list.add(new AutoComplete(1, "3"));
+                if ("5".startsWith(curr)) list.add(new AutoComplete(1, "5"));
+                if ("10".startsWith(curr)) list.add(new AutoComplete(1, "10"));
             }
         }
         return list;
