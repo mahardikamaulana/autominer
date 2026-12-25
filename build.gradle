@@ -27,8 +27,9 @@ project.ext.clientside = false
  * Uncomment and configure these if your mod has dependencies
  */
 //project.ext.modDependencies = ["other.modid1", "other.modid2"]
-// The settings library was renamed: the Workshop version (Mod Settings Lib) uses the second ID
-project.ext.modOptionalDependencies = ["aizsave.customsettingslib", "aizsave.modsettingslib"]
+// Mod Settings Lib. List only its current ID: the game's mod list shows a warning for every optional dependency that is
+// missing, so the library's old ID (aizsave.customsettingslib) would warn everyone who has the current version
+project.ext.modOptionalDependencies = ["aizsave.modsettingslib"]
 
 // The path to the games install directory (supports macOS, Linux, and Windows)
 def osName = System.getProperty("os.name").toLowerCase()

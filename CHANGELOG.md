@@ -7,6 +7,7 @@ Works with both Necesse 1.4.1 builds: the normal one and the "new-renderer" beta
 ### Fixed
 - **The game no longer crashes on the loading screen with the normal version of Necesse 1.4.1.** v1.2.2 only worked on the "new-renderer" beta.
 - **Miners assigned to a settlement no longer crash the normal version of the game or its dedicated server.**
+- **The mod list no longer shows a dependency warning for this mod when Mod Settings Lib is installed and enabled.**
 
 ## v1.2.2 — 2026-12-25
 
